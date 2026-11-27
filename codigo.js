@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 72.0 ✅
+// SISTEMA RASTREAMENTO — Versão: 72.1 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 72.0";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 72.1";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "123456";
@@ -46,6 +46,9 @@ let listaRecolhida = false;
 let cartaoMinimizado = false;
 let historicoExpandido = false;
 
+// 🔍 Controle de zoom livre pelo usuário
+let zoomUsuarioDefinido = false;
+
 
 function mostrarVersaoLogin() {
   const el = document.getElementById('versao-sistema');
@@ -64,6 +67,11 @@ function inicializarMapa() {
   });
   mapaRuas.addTo(mapa);
   modoAtual = 'ruas';
+
+  // Marca que o usuário ajustou o zoom manualmente e preserva esse nível
+  mapa.on('zoomend', () => {
+    zoomUsuarioDefinido = true;
+  });
 
   // Permite arrastar os painéis quando estiverem maximizados
   tornarArrastavel('cartao-detalhes', 'cabecalho-cartao-detalhes'); 
@@ -285,7 +293,7 @@ function focarNoVeiculoECentralizar(placa) {
       marcadores[placa].setLatLng([v.lat, v.lon]);
       marcadores[placa].setIcon(icone);
     }
-    mapa.setView([v.lat, v.lon], 18);
+    mapa.setView([v.lat, v.lon], mapa.getZoom());
   }
 }
 
@@ -606,7 +614,7 @@ async function entrarTelaPrincipal() {
   renderizarListaVeiculos();
 
   const listaDados = ehAdm ? todosVeiculos : veiculosDoUsuario;
-  if (listaDados.length > 0 && listaDados[0].lat && listaDados[0].lon) {
+  if (!zoomUsuarioDefinido && listaDados.length > 0 && listaDados[0].lat && listaDados[0].lon) {
     mapa.setView([listaDados[0].lat, listaDados[0].lon], 13);
   }
 
@@ -628,7 +636,7 @@ async function atualizarPosicoesEmTempoReal() {
   renderizarListaVeiculos();
   atualizarTodosMarcadoresNoMapa();
 
-  // Continua seguindo e desenhando rota mesmo se o cartão estiver minimizado ou fechado
+  // Continua seguindo e desenhando rota mesmo se o cartão estiver minimizado ou fechado, preservando o zoom
   const listaDados = ehAdm ? todosVeiculos : veiculosDoUsuario;
   listaDados.forEach(v => {
     const semSinal = !v.lat || !v.lon;
@@ -646,7 +654,7 @@ async function atualizarPosicoesEmTempoReal() {
         historicoRotas[placa].push([v.lat, v.lon]);
       }
 
-      mapa.setView([v.lat, v.lon], 18);
+      mapa.setView([v.lat, v.lon], mapa.getZoom(), { animate: false });
 
       if (!linhasRotas[placa]) {
         linhasRotas[placa] = L.polyline(historicoRotas[placa], { 
@@ -773,7 +781,7 @@ function focarNoVeiculo(placa) {
       marcadores[placa].setLatLng([v.lat, v.lon]);
       marcadores[placa].setIcon(icone);
     }
-    mapa.setView([v.lat, v.lon], 18);
+    mapa.setView([v.lat, v.lon], mapa.getZoom());
   }
   
   atualizarDockMinimizados();
@@ -1355,7 +1363,7 @@ function executarProximoTrechoFluido() {
     marcadorSimulacao.setLatLng([latAtual, lonAtual]);
     marcadorSimulacao.bindTooltip(`🚗 ${proximo.horario} — ${proximo.velocidade} km/h`, { direction: 'top' });
 
-    // Se o veículo estiver a ser seguido, centraliza o mapa suavemente
+    // Se o veículo estiver a ser seguido, centraliza o mapa suavemente preservando o zoom
     if (veiculosSeguidos[veiculoDetalheAberto]) {
       mapa.panTo([latAtual, lonAtual], { animate: false });
     }
