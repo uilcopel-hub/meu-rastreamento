@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 72.2 ✅
+// SISTEMA RASTREAMENTO — Versão: 73.0 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 72.2";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 73.0";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "123456";
@@ -68,12 +68,10 @@ function inicializarMapa() {
   mapaRuas.addTo(mapa);
   modoAtual = 'ruas';
 
-  // Marca que o usuário ajustou o zoom manualmente e preserva esse nível
   mapa.on('zoomend', () => {
     zoomUsuarioDefinido = true;
   });
 
-  // Permite arrastar os painéis quando estiverem maximizados
   tornarArrastavel('cartao-detalhes', 'cabecalho-cartao-detalhes'); 
   tornarArrastavel('painel-principal', 'cabecalho-lista-veiculos'); 
 }
@@ -98,7 +96,6 @@ function atualizarDockMinimizados() {
   if (!dock) return;
   dock.innerHTML = '';
 
-  // 1. Pílula do cartão do veículo minimizado (ex: "kwid + ×")
   if (veiculoDetalheAberto && cartaoMinimizado) {
     const listaDados = ehAdm ? todosVeiculos : veiculosDoUsuario;
     const v = listaDados.find(x => x.placa === veiculoDetalheAberto);
@@ -114,7 +111,6 @@ function atualizarDockMinimizados() {
     dock.appendChild(pilulaCartao);
   }
 
-  // 2. Pílula da lista de veículos minimizada (ex: "Meus Veículos +")
   if (listaRecolhida) {
     const pilulaLista = document.createElement('div');
     pilulaLista.className = 'pilula-minimizada';
@@ -125,7 +121,6 @@ function atualizarDockMinimizados() {
     dock.appendChild(pilulaLista);
   }
 
-  // Mostra/esconde os painéis flutuantes conforme o estado
   if (painel) {
     painel.classList.toggle('escondida', listaRecolhida);
   }
@@ -169,6 +164,263 @@ function alternarHistoricoCartao() {
     btn.textContent = historicoExpandido
       ? '📊 Histórico de Rota e Paradas ▴'
       : '📊 Histórico de Rota e Paradas ▾';
+  }
+}
+
+
+// ======================================================
+// 🔗 COMPARTILHAMENTO COM TOKEN, VALIDADE E REVOGAÇÃO
+// ======================================================
+function montarUrlCompartilhar(token) {
+  const baseUrl = window.location.href.split('?')[0].replace(/index\.html$/i, '');
+  return `${baseUrl}compartilhar.html?token=${encodeURIComponent(token)}`;
+}
+
+function formatarDataHoraSimples(ms) {
+  if (!ms || Number(ms) <= 0) return 'Sem expiração';
+  const dt = new Date(Number(ms));
+  if (isNaN(dt.getTime())) return '--';
+  return dt.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function abrirModalCompartilhar() {
+  if (!veiculoDetalheAberto) {
+    alert("Selecione um veículo primeiro!");
+    return;
+  }
+
+  const listaDados = ehAdm ? todosVeiculos : veiculosDoUsuario;
+  const v = listaDados.find(x => x.placa === veiculoDetalheAberto);
+  const nomeVeic = v ? `${v.nome || v.placa} (${v.placa})` : veiculoDetalheAberto;
+
+  const titulo = document.getElementById('titulo-modal-compartilhar');
+  if (titulo) titulo.textContent = `🔗 Compartilhar — ${nomeVeic}`;
+
+  const caixaLink = document.getElementById('caixa-link-gerado');
+  if (caixaLink) caixaLink.classList.add('escondida');
+
+  const modal = document.getElementById('modal-compartilhar');
+  if (modal) modal.classList.remove('escondida');
+
+  carregarLinksDoVeiculo(veiculoDetalheAberto);
+}
+
+function fecharModalCompartilhar() {
+  const modal = document.getElementById('modal-compartilhar');
+  if (modal) modal.classList.add('escondida');
+}
+
+async function gerarLinkCompartilhado() {
+  if (!veiculoDetalheAberto || !usuarioAtual) return;
+
+  const selectDur = document.getElementById('select-duracao-link');
+  const btnGerar = document.getElementById('btn-gerar-link');
+  const duracaoHoras = selectDur ? selectDur.value : '2';
+
+  if (btnGerar) {
+    btnGerar.disabled = true;
+    btnGerar.textContent = "⏳ Gerando...";
+  }
+
+  try {
+    const resp = await fetch(URL_SCRIPT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        acao: 'gerarLinkCompartilhado',
+        placa: veiculoDetalheAberto,
+        usuario: usuarioAtual,
+        duracaoHoras: duracaoHoras
+      })
+    });
+
+    const res = await resp.json();
+    if (!res.ok || !res.token) {
+      alert("❌ " + (res.erro || "Não foi possível gerar o link."));
+      return;
+    }
+
+    const urlFinal = montarUrlCompartilhar(res.token);
+    const caixa = document.getElementById('caixa-link-gerado');
+    const inputLink = document.getElementById('input-link-gerado');
+    const infoMeta = document.getElementById('info-link-gerado');
+
+    if (inputLink) inputLink.value = urlFinal;
+    if (infoMeta) {
+      infoMeta.textContent = `Validade: ${res.duracaoLabel} • Expira em: ${formatarDataHoraSimples(res.expiraEmMs)}`;
+    }
+    if (caixa) caixa.classList.remove('escondida');
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(urlFinal).catch(() => {});
+    }
+
+    await carregarLinksDoVeiculo(veiculoDetalheAberto);
+    if (ehAdm) await carregarLinksAdm();
+  } catch (erro) {
+    console.error(erro);
+    alert("❌ Erro de comunicação ao gerar o link.");
+  } finally {
+    if (btnGerar) {
+      btnGerar.disabled = false;
+      btnGerar.textContent = "⚡ Gerar Link";
+    }
+  }
+}
+
+function copiarLinkGerado() {
+  const input = document.getElementById('input-link-gerado');
+  if (!input || !input.value) return;
+  input.select();
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(input.value).then(() => {
+      alert("✅ Link copiado!");
+    }).catch(() => {
+      document.execCommand('copy');
+      alert("✅ Link copiado!");
+    });
+  } else {
+    document.execCommand('copy');
+    alert("✅ Link copiado!");
+  }
+}
+
+function abrirLinkGerado() {
+  const input = document.getElementById('input-link-gerado');
+  if (input && input.value) {
+    window.open(input.value, '_blank');
+  }
+}
+
+function copiarUrlToken(token) {
+  const url = montarUrlCompartilhar(token);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(url).then(() => {
+      alert("✅ Link copiado!");
+    }).catch(() => {});
+  } else {
+    prompt("Link de compartilhamento:", url);
+  }
+}
+
+async function carregarLinksDoVeiculo(placa) {
+  const container = document.getElementById('lista-links-veiculo');
+  if (!container || !usuarioAtual) return;
+  container.innerHTML = '<p class="share-vazio">Carregando...</p>';
+
+  try {
+    const url = `${URL_SCRIPT}?acao=listarLinksCompartilhados&placa=${encodeURIComponent(placa)}&usuario=${encodeURIComponent(usuarioAtual)}&ehAdm=${ehAdm}&t=${Date.now()}`;
+    const resp = await fetch(url);
+    const res = await resp.json();
+
+    if (!res.ok || !Array.isArray(res.links) || res.links.length === 0) {
+      container.innerHTML = '<p class="share-vazio">Nenhum link criado para este veículo.</p>';
+      return;
+    }
+
+    container.innerHTML = '';
+    res.links.forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'share-item';
+
+      let statusBadge = '🟢 Ativo';
+      if (item.status === 'desligado') statusBadge = '🛑 Desligado';
+      else if (item.status === 'expirado') statusBadge = '⏰ Expirado';
+
+      const podeDesligar = item.status === 'ativo';
+
+      div.innerHTML = `
+        <div class="share-item-info">
+          <strong>${statusBadge}</strong> • ${item.duracaoLabel}<br>
+          <small>Token: <b>${item.token}</b> • Expira: ${formatarDataHoraSimples(item.expiraEmMs)}</small>
+        </div>
+        <div class="share-item-acoes">
+          ${podeDesligar ? `<button type="button" class="btn-copiar-mini" onclick="copiarUrlToken('${item.token}')">📋</button>` : ''}
+          ${podeDesligar ? `<button type="button" class="btn-desligar-link" onclick="desativarLinkCompartilhado('${item.token}')">Desligar</button>` : ''}
+        </div>
+      `;
+      container.appendChild(div);
+    });
+  } catch (erro) {
+    console.error(erro);
+    container.innerHTML = '<p class="share-vazio">Erro ao carregar links.</p>';
+  }
+}
+
+async function carregarLinksAdm() {
+  const container = document.getElementById('lista-links-adm');
+  if (!container || !ehAdm) return;
+
+  try {
+    const url = `${URL_SCRIPT}?acao=listarLinksCompartilhados&usuario=${encodeURIComponent(usuarioAtual)}&ehAdm=true&t=${Date.now()}`;
+    const resp = await fetch(url);
+    const res = await resp.json();
+
+    if (!res.ok || !Array.isArray(res.links) || res.links.length === 0) {
+      container.innerHTML = '<p class="share-vazio">Nenhum link registrado.</p>';
+      return;
+    }
+
+    container.innerHTML = '';
+    res.links.forEach(item => {
+      const div = document.createElement('div');
+      div.className = 'share-item';
+
+      let statusBadge = '🟢 Ativo';
+      if (item.status === 'desligado') statusBadge = '🛑 Desligado';
+      else if (item.status === 'expirado') statusBadge = '⏰ Expirado';
+
+      div.innerHTML = `
+        <div class="share-item-info">
+          <strong>${item.placa}</strong> — ${statusBadge} (${item.duracaoLabel})<br>
+          <small>Por: ${item.criadoPor || 'N/A'} • Expira: ${formatarDataHoraSimples(item.expiraEmMs)}</small>
+        </div>
+        <div class="share-item-acoes">
+          ${item.status === 'ativo' ? `<button type="button" class="btn-desligar-link" onclick="desativarLinkCompartilhado('${item.token}')">Desligar</button>` : ''}
+        </div>
+      `;
+      container.appendChild(div);
+    });
+  } catch (erro) {
+    console.error(erro);
+    container.innerHTML = '<p class="share-vazio">Erro ao carregar links do ADM.</p>';
+  }
+}
+
+async function desativarLinkCompartilhado(token) {
+  if (!confirm("Deseja desligar este link agora? Quem estiver acompanhando perderá o acesso imediatamente.")) {
+    return;
+  }
+
+  try {
+    const resp = await fetch(URL_SCRIPT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        acao: 'desativarLinkCompartilhado',
+        token: token
+      })
+    });
+    const res = await resp.json();
+    if (res.ok) {
+      alert("✅ Link desligado com sucesso!");
+      if (veiculoDetalheAberto) {
+        await carregarLinksDoVeiculo(veiculoDetalheAberto);
+      }
+      if (ehAdm) {
+        await carregarLinksAdm();
+      }
+    } else {
+      alert("❌ " + (res.erro || "Erro ao desligar o link."));
+    }
+  } catch (erro) {
+    console.error(erro);
+    alert("❌ Erro de comunicação ao desligar o link.");
   }
 }
 
@@ -618,7 +870,10 @@ async function entrarTelaPrincipal() {
     mapa.setView([listaDados[0].lat, listaDados[0].lon], 13);
   }
 
-  if (ehAdm) renderizarPainelAdm();
+  if (ehAdm) {
+    renderizarPainelAdm();
+    carregarLinksAdm();
+  }
 
   if (timerAtualizacao) clearInterval(timerAtualizacao);
   timerAtualizacao = setInterval(atualizarPosicoesEmTempoReal, 10000);
@@ -636,7 +891,6 @@ async function atualizarPosicoesEmTempoReal() {
   renderizarListaVeiculos();
   atualizarTodosMarcadoresNoMapa();
 
-  // Continua seguindo e desenhando rota mesmo se o cartão estiver minimizado ou fechado, preservando o zoom
   const listaDados = ehAdm ? todosVeiculos : veiculosDoUsuario;
   listaDados.forEach(v => {
     const semSinal = !v.lat || !v.lon;
@@ -711,6 +965,7 @@ function sair() {
   marcadores = {};
   sessionStorage.clear();
   
+  fecharModalCompartilhar();
   limparHistoricoMapa();
   atualizarDockMinimizados();
 
@@ -872,6 +1127,7 @@ function abrirFecharPainel() {
   if (!painel.classList.contains('escondida')) {
     carregarTodosDados();
     renderizarPainelAdm();
+    carregarLinksAdm();
   }
 }
 
@@ -1252,7 +1508,6 @@ async function buscarEdesenharHistorico() {
       }
     }
 
-    // Desenha a linha da rota
     camadaRotaHistorico = L.polyline(coordenadas, {
       color: '#007bff',
       weight: 5,
@@ -1261,7 +1516,6 @@ async function buscarEdesenharHistorico() {
 
     mapa.fitBounds(camadaRotaHistorico.getBounds(), { padding: [50, 50] });
 
-    // 🟢 Adiciona o Ponto A (Início)
     const pontoInicial = res.pontos[0];
     const iconePontoA = L.divIcon({
       className: 'marcador-ponto-a',
@@ -1273,7 +1527,6 @@ async function buscarEdesenharHistorico() {
     markerA.bindPopup(`<b>🏁 Ponto A (Início)</b><br>Horário: ${pontoInicial.horario}`);
     marcadoresExtremos.push(markerA);
 
-    // 🔴 Adiciona o Ponto B (Final)
     const pontoFinal = res.pontos[res.pontos.length - 1];
     const iconePontoB = L.divIcon({
       className: 'marcador-ponto-b',
@@ -1287,7 +1540,6 @@ async function buscarEdesenharHistorico() {
 
     analisarEmarcarParadas(pontosParada);
 
-    // Exibe o botão de Play
     const btnPlay = document.getElementById('btn-play-simulacao');
     if (btnPlay) btnPlay.style.display = 'inline-block';
 
@@ -1348,7 +1600,7 @@ function executarProximoTrechoFluido() {
   const p1 = [parseFloat(atual.lat), parseFloat(atual.lon)];
   const p2 = [parseFloat(proximo.lat), parseFloat(proximo.lon)];
 
-  const duracaoTrecho = 800; // Duração da transição suave em milissegundos entre pontos
+  const duracaoTrecho = 800;
   const inicioTempo = performance.now();
 
   function animarPasso(tempoAtual) {
@@ -1356,14 +1608,12 @@ function executarProximoTrechoFluido() {
 
     const progresso = Math.min((tempoAtual - inicioTempo) / duracaoTrecho, 1);
 
-    // Interpolação Linear (LERP) para movimento contínuo
     const latAtual = p1[0] + (p2[0] - p1[0]) * progresso;
     const lonAtual = p1[1] + (p2[1] - p1[1]) * progresso;
 
     marcadorSimulacao.setLatLng([latAtual, lonAtual]);
     marcadorSimulacao.bindTooltip(`🚗 ${proximo.horario} — ${proximo.velocidade} km/h`, { direction: 'top' });
 
-    // Se o veículo estiver a ser seguido, centraliza o mapa suavemente preservando o zoom
     if (veiculosSeguidos[veiculoDetalheAberto]) {
       mapa.panTo([latAtual, lonAtual], { animate: false });
     }
