@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Acompanhar Veículo</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #1e3c72; }
+
+    .topo-share {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      height: 52px;
+      background: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+      z-index: 1000;
+    }
+    .topo-share h1 {
+      font-size: 15px;
+      color: #1e3c72;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .botoes-mapa { display: flex; gap: 6px; }
+    .btn-camada {
+      border: none;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      background: #e9ecef;
+      color: #333;
+    }
+    .btn-camada.ativo { background: #007bff; color: #fff; font-weight: bold; }
+
+    #mapa-share {
+      position: fixed;
+      top: 52px; left: 0; right: 0; bottom: 0;
+      z-index: 1;
+    }
+
+    .card-share {
+      position: fixed;
+      bottom: 16px; left: 14px; right: 14px;
+      max-width: 420px;
+      margin: 0 auto;
+      background: rgba(255, 255, 255, 0.96);
+      border-radius: 12px;
+      padding: 12px 14px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.25);
+      z-index: 1200;
+    }
+    .card-topo { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+    .card-titulo { font-size: 15px; font-weight: 700; color: #1e3c72; }
+    .badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 12px; white-space: nowrap; }
+    .st-verde { background: #d4edda; color: #155724; }
+    .st-amarelo { background: #fff3cd; color: #856404; }
+    .st-cinza { background: #e9ecef; color: #6c757d; }
+    .st-vermelho { background: #f8d7da; color: #721c24; }
+
+    .info-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      font-size: 12px;
+      text-align: center;
+      margin-bottom: 8px;
+    }
+    .info-box { background: #f8f9fa; border-radius: 8px; padding: 6px; border: 1px solid #e9ecef; }
+    .info-box span { display: block; font-size: 10px; color: #666; }
+    .info-box strong { font-size: 13px; color: #222; }
+
+    .validade-linha {
+      font-size: 11px;
+      color: #495057;
+      background: #f1f3f5;
+      border-radius: 6px;
+      padding: 5px 8px;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .rodape-share {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: #666;
+    }
+    .btn-seguir-share {
+      border: none;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #28a745;
+      color: #fff;
+    }
+    .btn-seguir-share.pausado { background: #6c757d; }
+
+    .bloqueio-overlay {
+      position: fixed;
+      inset: 52px 0 0 0;
+      background: rgba(15, 23, 42, 0.92);
+      z-index: 2000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .bloqueio-overlay.ativo { display: flex; }
+    .bloqueio-caixa {
+      background: #ffffff;
+      max-width: 380px;
+      width: 100%;
+      border-radius: 12px;
+      padding: 22px 18px;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.35);
+    }
+    .bloqueio-caixa h2 { font-size: 17px; color: #721c24; margin-bottom: 8px; }
+    .bloqueio-caixa p { font-size: 13px; color: #444; line-height: 1.45; }
+  </style>
+</head>
+<body>
+  <header class="topo-share">
+    <h1 id="titulo-pagina">🚗 Rastreamento Compartilhado</h1>
+    <div class="botoes-mapa">
+      <button type="button" id="btn-ruas" class="btn-camada ativo" onclick="alternarCamada('ruas')">🗺️ Ruas</button>
+      <button type="button" id="btn-sat" class="btn-camada" onclick="alternarCamada('sat')">🛰️ Satélite</button>
+    </div>
+  </header>
+
+  <div id="mapa-share"></div>
+
+  <div class="card-share" id="card-share">
+    <div class="card-topo">
+      <div class="card-titulo" id="veic-nome">Carregando...</div>
+      <span class="badge st-cinza" id="veic-status">Aguardando</span>
+    </div>
+    <div class="info-grid">
+      <div class="info-box"><span>PLACA</span><strong id="veic-placa">--</strong></div>
+      <div class="info-box"><span>VELOCIDADE</span><strong id="veic-vel">0 km/h</strong></div>
+      <div class="info-box"><span>KM HOJE</span><strong id="veic-km">0.0 km</strong></div>
+    </div>
+    <div class="validade-linha">
+      <span id="link-prazo-label">Validade: --</span>
+      <span id="link-restante-label">--</span>
+    </div>
+    <div class="rodape-share">
+      <span id="veic-hora">Atualizado: --:--:--</span>
+      <button type="button" id="btn-seguir-share" class="btn-seguir-share" onclick="alternarSeguirShare()">📍 Seguindo</button>
+    </div>
+  </div>
+
+  <div class="bloqueio-overlay" id="bloqueio-overlay">
+    <div class="bloqueio-caixa">
+      <h2 id="bloqueio-titulo">🔒 Link indisponível</h2>
+      <p id="bloqueio-mensagem">Este link de compartilhamento expirou ou foi desativado.</p>
+    </div>
+  </div>
+
+  <script src="compartilhar.js?v=1.0"></script>
+</body>
+</html>
