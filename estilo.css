@@ -251,7 +251,7 @@ body {
   padding: 12px;
   border-radius: 10px;
   box-shadow: 0 4px 16px rgba(0,0,0,0.15);
-  max-height: calc(50vh - 45px);
+  max-height: calc(42vh - 45px);
   overflow-y: auto;
 }
 
@@ -419,7 +419,7 @@ body {
    ============================================== */
 .cartao-detalhes {
   position: absolute;
-  bottom: 24px;
+  bottom: 16px;
   right: 15px;
   left: auto;
   width: 285px;
@@ -429,7 +429,7 @@ body {
   box-shadow: 0 4px 20px rgba(0,0,0,0.2);
   z-index: 1500;
   display: none;
-  max-height: calc(50vh - 30px);
+  max-height: calc(58vh - 20px);
   overflow-y: auto;
   font-size: 12px;
 }
@@ -440,7 +440,7 @@ body {
 
 /* Quando a lista de veículos está minimizada, o cartão pode subir/crescer mais se precisar */
 .cartao-detalhes.lista-fechada {
-  max-height: calc(100vh - 95px);
+  max-height: calc(100vh - 85px);
 }
 
 .cartao-cabecalho {
@@ -717,7 +717,7 @@ body {
     width: auto;
     bottom: 10px;
     padding: 10px 12px;
-    max-height: 55vh;
+    max-height: 62vh;
   }
 
   .painel-central {
@@ -811,6 +811,7 @@ body {
   border-top: 1px solid #ddd;
   text-align: right;
 }
+
 /* ==============================================
    MODAL DE COMPARTILHAMENTO E REVOGAÇÃO DE LINKS
    ============================================== */
@@ -960,6 +961,7 @@ body {
   text-align: center;
   padding: 10px;
 }
+
 @keyframes fadeIn {
   from { opacity: 0; transform: scale(0.95); }
   to { opacity: 1; transform: scale(1); }
