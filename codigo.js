@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 73.0 ✅
+// SISTEMA RASTREAMENTO — Versão: 73.1 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 73.0";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 73.1";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "123456";
@@ -36,6 +36,9 @@ let reproduzindoRota = false;
 let marcadorSimulacao = null;
 let indicePontoAtual = 0;
 let marcadoresExtremos = []; // Guarda os marcadores Ponto A e Ponto B
+
+// 🔒 Controle de envio de bloqueio/desbloqueio
+let enviandoComandoBloqueio = false;
 
 // ✅ Variáveis de controlo para saber se estamos a editar
 let usuarioEditandoOriginal = null;
@@ -74,6 +77,190 @@ function inicializarMapa() {
 
   tornarArrastavel('cartao-detalhes', 'cabecalho-cartao-detalhes'); 
   tornarArrastavel('painel-principal', 'cabecalho-lista-veiculos'); 
+}
+
+
+// ======================================================
+// 🔒 ISOLAMENTO E PERSISTÊNCIA DE BLOQUEIO POR VEÍCULO
+// ======================================================
+function obterChaveVeiculoIsolada(veiculo) {
+  if (!veiculo) return '';
+  const imeiLimpo = String(veiculo.imei || '').trim().toUpperCase();
+  const placaLimpa = String(veiculo.placa || '').trim().toUpperCase();
+  return imeiLimpo || placaLimpa;
+}
+
+function obterChaveStorageBloqueio(veiculo) {
+  const chaveVeic = obterChaveVeiculoIsolada(veiculo);
+  if (!chaveVeic) return null;
+  return `veic_bloqueio_${chaveVeic}`;
+}
+
+function lerEstadoBloqueioVeiculo(veiculo) {
+  const chave = obterChaveStorageBloqueio(veiculo);
+  if (!chave) return null;
+  try {
+    const raw = localStorage.getItem(chave);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    console.error("Erro ao ler estado de bloqueio do veículo:", e);
+    return null;
+  }
+}
+
+function salvarEstadoBloqueioVeiculo(veiculo, estado, payload, horario) {
+  const chave = obterChaveStorageBloqueio(veiculo);
+  if (!chave) return;
+  try {
+    localStorage.setItem(chave, JSON.stringify({
+      estado: estado, // 'bloqueado' | 'desbloqueado'
+      payload: payload,
+      horario: horario || new Date().toLocaleTimeString('pt-BR')
+    }));
+  } catch (e) {
+    console.error("Erro ao salvar estado de bloqueio do veículo:", e);
+  }
+}
+
+function definirTextoStatusBloqueio(texto, cor = '#555') {
+  const el = document.getElementById('status-bloqueio-veiculo');
+  if (!el) return;
+  el.textContent = texto;
+  el.style.color = cor;
+}
+
+function travarBotoesBloqueio(travar) {
+  const btnBloq = document.getElementById('btn-bloquear-veiculo');
+  const btnDesbloq = document.getElementById('btn-desbloquear-veiculo');
+  if (btnBloq) btnBloq.disabled = travar;
+  if (btnDesbloq) btnDesbloq.disabled = travar;
+}
+
+function sincronizarEstadoBloqueioNoCartao(veiculo) {
+  const btnBloq = document.getElementById('btn-bloquear-veiculo');
+  const btnDesbloq = document.getElementById('btn-desbloquear-veiculo');
+  if (!btnBloq || !btnDesbloq) return;
+
+  // Limpa destaques visuais para garantir isolamento ao trocar de veículo
+  btnBloq.style.boxShadow = 'none';
+  btnBloq.style.opacity = '1';
+  btnDesbloq.style.boxShadow = 'none';
+  btnDesbloq.style.opacity = '1';
+
+  if (!veiculo) {
+    definirTextoStatusBloqueio('', '#555');
+    return;
+  }
+
+  const salvo = lerEstadoBloqueioVeiculo(veiculo);
+  if (!salvo || !salvo.estado) {
+    definirTextoStatusBloqueio("Estado salvo: sem registro anterior.", "#6c757d");
+    return;
+  }
+
+  if (salvo.estado === 'bloqueado') {
+    btnBloq.style.boxShadow = '0 0 0 2px #1e3c72, 0 0 0 4px #dc3545';
+    btnDesbloq.style.opacity = '0.8';
+    definirTextoStatusBloqueio(
+      `🔒 BLOQUEADO (${salvo.payload || 'RELAY,1#'}) • ${salvo.horario || '--:--:--'}`,
+      "#721c24"
+    );
+  } else if (salvo.estado === 'desbloqueado') {
+    btnDesbloq.style.boxShadow = '0 0 0 2px #1e3c72, 0 0 0 4px #28a745';
+    btnBloq.style.opacity = '0.8';
+    definirTextoStatusBloqueio(
+      `🔓 DESBLOQUEADO (${salvo.payload || 'RELAY,0#'}) • ${salvo.horario || '--:--:--'}`,
+      "#155724"
+    );
+  }
+}
+
+function confirmarComandoBloqueio(tipo) {
+  if (enviandoComandoBloqueio) return;
+
+  if (!veiculoDetalheAberto) {
+    alert("Selecione um veículo primeiro!");
+    return;
+  }
+
+  const listaDados = ehAdm ? todosVeiculos : veiculosDoUsuario;
+  const v = listaDados.find(item => item.placa === veiculoDetalheAberto);
+  if (!v) {
+    alert("Veículo não encontrado.");
+    return;
+  }
+
+  const ehBloquear = tipo === 'bloquear';
+  const payload = ehBloquear ? 'RELAY,1#' : 'RELAY,0#';
+  const acaoTexto = ehBloquear ? 'BLOQUEAR' : 'DESBLOQUEAR';
+  const nomeVeic = v.nome || v.placa;
+  const velAtual = Number(v.velocidade || 0);
+
+  if (ehBloquear && velAtual > 0) {
+    const confirmaVelocidade = confirm(
+      `⚠️ ATENÇÃO: "${nomeVeic}" (${v.placa}) está com velocidade de ${velAtual} km/h.\n\n` +
+      `Bloquear o veículo em movimento oferece risco. Deseja prosseguir para a confirmação final?`
+    );
+    if (!confirmaVelocidade) return;
+  }
+
+  const confirmou = confirm(
+    `Confirmar ${acaoTexto} apenas este veículo?\n\n` +
+    `Veículo: ${nomeVeic}\n` +
+    `Placa: ${v.placa}\n` +
+    `IMEI: ${v.imei || 'Não informado'}\n` +
+    `Comando: ${payload}`
+  );
+
+  if (!confirmou) {
+    sincronizarEstadoBloqueioNoCartao(v);
+    definirTextoStatusBloqueio("Ação cancelada.", "#6c757d");
+    return;
+  }
+
+  enviarComandoBloqueioVeiculo(v, tipo, payload);
+}
+
+async function enviarComandoBloqueioVeiculo(veiculo, tipo, payload) {
+  enviandoComandoBloqueio = true;
+  travarBotoesBloqueio(true);
+  definirTextoStatusBloqueio(`⏳ Enviando ${payload} para ${veiculo.placa}...`, "#007bff");
+
+  try {
+    const resp = await fetch(URL_SCRIPT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        acao: 'enviarComandoFlespi',
+        tipoComando: tipo,
+        placa: veiculo.placa,
+        imei: veiculo.imei || '',
+        payload: payload,
+        usuario: usuarioAtual || ''
+      })
+    });
+
+    const res = await resp.json();
+
+    if (res && res.ok) {
+      const novoEstado = tipo === 'bloquear' ? 'bloqueado' : 'desbloqueado';
+      const horaAtual = new Date().toLocaleTimeString('pt-BR');
+      salvarEstadoBloqueioVeiculo(veiculo, novoEstado, payload, horaAtual);
+      sincronizarEstadoBloqueioNoCartao(veiculo);
+      alert(`✅ Comando ${payload} enviado para ${veiculo.nome || veiculo.placa}!`);
+    } else {
+      const msgErro = (res && res.erro) || "Não foi possível enviar o comando.";
+      definirTextoStatusBloqueio(`❌ ${msgErro}`, "#dc3545");
+      alert(`❌ ${msgErro}`);
+    }
+  } catch (err) {
+    console.error("Erro ao enviar comando:", err);
+    definirTextoStatusBloqueio("❌ Erro de comunicação com o servidor.", "#dc3545");
+    alert("❌ Erro de comunicação ao enviar comando.");
+  } finally {
+    enviandoComandoBloqueio = false;
+    travarBotoesBloqueio(false);
+  }
 }
 
 
@@ -940,6 +1127,7 @@ async function atualizarPosicoesEmTempoReal() {
       
       document.getElementById('cartao-velocidade').textContent = semSinal ? '--' : (v.velocidade || 0) + ' km/h';
       document.getElementById('cartao-horario').textContent = v.horario || '--:--';
+      sincronizarEstadoBloqueioNoCartao(v);
     }
   }
 }
@@ -1026,6 +1214,7 @@ function focarNoVeiculo(placa) {
   
   atualizarEstadoBotaoCerca(placa);
   atualizarEstadoBotaoSeguir(placa);
+  sincronizarEstadoBloqueioNoCartao(v);
 
   if (!semSinal && mapa) {
     const corVeiculo = v.cor || v.corMarcador || '#007bff';
@@ -1046,6 +1235,7 @@ function focarNoVeiculo(placa) {
 function fecharCartao() {
   veiculoDetalheAberto = null;
   cartaoMinimizado = false;
+  sincronizarEstadoBloqueioNoCartao(null);
   resetarPosicaoManual(document.getElementById('cartao-detalhes'));
   atualizarDockMinimizados();
   renderizarListaVeiculos();
