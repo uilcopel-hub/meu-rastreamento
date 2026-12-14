@@ -10,7 +10,7 @@ const CORES_PADRAO = ['#28a745', '#007bff', '#fd7e14', '#9c27b0', '#e91e63', '#0
 
 // Parâmetros de detecção de paradas na rota
 const RAIO_PARADA_METROS = 30;
-const TEMPO_MIN_PARADA_MS = 60 * 1000; // 1 minuto mínimo
+const TEMPO_MIN_PARADA_MS = 120 * 1000; // 1 minuto mínimo
 
 console.log(VERSAO_SISTEMA);
 
