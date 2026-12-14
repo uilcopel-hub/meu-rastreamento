@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 74.5 ✅
-// COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data
+// SISTEMA RASTREAMENTO — Versão: 74.6 ✅
+// COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data | S=status_bloqueio
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.5";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.6";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "hrum0212";
@@ -10,7 +10,7 @@ const CORES_PADRAO = ['#28a745', '#007bff', '#fd7e14', '#9c27b0', '#e91e63', '#0
 
 // Parâmetros de detecção de paradas na rota
 const RAIO_PARADA_METROS = 30;
-const TEMPO_MIN_PARADA_MS = 120 * 1000; // 1 minuto mínimo
+const TEMPO_MIN_PARADA_MS = 60 * 1000; // 1 minuto mínimo
 
 console.log(VERSAO_SISTEMA);
 
@@ -85,8 +85,46 @@ function inicializarMapa() {
 
 
 // ======================================================
-// 🔒 ISOLAMENTO E PERSISTÊNCIA DE BLOQUEIO POR VEÍCULO
+// 🔒 ISOLAMENTO, PLANILHA E PERSISTÊNCIA DE BLOQUEIO
 // ======================================================
+function normalizarStatusBloqueio(valor) {
+  const limpo = String(valor || '').trim().toLowerCase();
+  if (limpo === 'bloqueado' || limpo === 'bloqueio' || limpo === '1' || limpo === 'true' || limpo === 'relay,1#') {
+    return 'bloqueado';
+  }
+  if (limpo === 'desbloqueado' || limpo === 'desbloqueio' || limpo === '0' || limpo === 'false' || limpo === 'relay,0#') {
+    return 'desbloqueado';
+  }
+  return '';
+}
+
+function obterStatusBloqueioEfetivo(veiculo) {
+  if (!veiculo) return null;
+
+  const salvoLocal = lerEstadoBloqueioVeiculo(veiculo);
+  const statusPlanilha = normalizarStatusBloqueio(veiculo.statusBloqueio);
+
+  if (salvoLocal && salvoLocal.estado) {
+    return {
+      estado: salvoLocal.estado,
+      payload: salvoLocal.payload || (salvoLocal.estado === 'bloqueado' ? 'RELAY,1#' : 'RELAY,0#'),
+      horario: salvoLocal.horario || veiculo.horario || '--:--:--',
+      origem: 'local'
+    };
+  }
+
+  if (statusPlanilha) {
+    return {
+      estado: statusPlanilha,
+      payload: statusPlanilha === 'bloqueado' ? 'RELAY,1#' : 'RELAY,0#',
+      horario: veiculo.horario || veiculo.dataUltima || 'Planilha',
+      origem: 'planilha'
+    };
+  }
+
+  return null;
+}
+
 function obterChaveVeiculoIsolada(veiculo) {
   if (!veiculo) return '';
   const imeiLimpo = String(veiculo.imei || '').trim().toUpperCase();
@@ -155,24 +193,26 @@ function sincronizarEstadoBloqueioNoCartao(veiculo) {
     return;
   }
 
-  const salvo = lerEstadoBloqueioVeiculo(veiculo);
-  if (!salvo || !salvo.estado) {
+  const infoStatus = obterStatusBloqueioEfetivo(veiculo);
+  if (!infoStatus || !infoStatus.estado) {
     definirTextoStatusBloqueio("Estado salvo: sem registro anterior.", "#6c757d");
     return;
   }
 
-  if (salvo.estado === 'bloqueado') {
+  const sufixoOrigem = infoStatus.origem === 'planilha' ? ' [Planilha]' : '';
+
+  if (infoStatus.estado === 'bloqueado') {
     btnBloq.style.boxShadow = '0 0 0 2px #1e3c72, 0 0 0 4px #dc3545';
     btnDesbloq.style.opacity = '0.8';
     definirTextoStatusBloqueio(
-      `🔒 BLOQUEADO (${salvo.payload || 'RELAY,1#'}) • ${salvo.horario || '--:--:--'}`,
+      `🔒 BLOQUEADO (${infoStatus.payload})${sufixoOrigem} • ${infoStatus.horario}`,
       "#721c24"
     );
-  } else if (salvo.estado === 'desbloqueado') {
+  } else if (infoStatus.estado === 'desbloqueado') {
     btnDesbloq.style.boxShadow = '0 0 0 2px #1e3c72, 0 0 0 4px #28a745';
     btnBloq.style.opacity = '0.8';
     definirTextoStatusBloqueio(
-      `🔓 DESBLOQUEADO (${salvo.payload || 'RELAY,0#'}) • ${salvo.horario || '--:--:--'}`,
+      `🔓 DESBLOQUEADO (${infoStatus.payload})${sufixoOrigem} • ${infoStatus.horario}`,
       "#155724"
     );
   }
@@ -230,12 +270,14 @@ async function enviarComandoBloqueioVeiculo(veiculo, tipo, payload) {
   definirTextoStatusBloqueio(`⏳ Enviando ${payload} para ${veiculo.placa}...`, "#007bff");
 
   try {
+    const novoEstado = tipo === 'bloquear' ? 'bloqueado' : 'desbloqueado';
     const resp = await fetch(URL_SCRIPT, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({
         acao: 'enviarComandoFlespi',
         tipoComando: tipo,
+        statusBloqueio: novoEstado,
         placa: veiculo.placa,
         imei: veiculo.imei || '',
         payload: payload,
@@ -246,10 +288,11 @@ async function enviarComandoBloqueioVeiculo(veiculo, tipo, payload) {
     const res = await resp.json();
 
     if (res && res.ok) {
-      const novoEstado = tipo === 'bloquear' ? 'bloqueado' : 'desbloqueado';
       const horaAtual = new Date().toLocaleTimeString('pt-BR');
+      veiculo.statusBloqueio = novoEstado;
       salvarEstadoBloqueioVeiculo(veiculo, novoEstado, payload, horaAtual);
       sincronizarEstadoBloqueioNoCartao(veiculo);
+      renderizarListaVeiculos();
       alert(`✅ Comando ${payload} enviado para ${veiculo.nome || veiculo.placa}!`);
     } else {
       const msgErro = (res && res.erro) || "Não foi possível enviar o comando.";
@@ -759,8 +802,10 @@ function atualizarTodosMarcadoresNoMapa() {
         marcadores[v.placa].setLatLng([lat, lon]);
         marcadores[v.placa].setIcon(icone);
       }
-      
-      const textoTooltip = `🚗 ${v.nome || v.placa} (Dono: ${v.usuario || 'N/A'}) — ${v.velocidade || 0} km/h`;
+
+      const infoBloq = obterStatusBloqueioEfetivo(v);
+      const textoBloq = infoBloq?.estado === 'bloqueado' ? ' • 🔒 BLOQUEADO' : '';
+      const textoTooltip = `🚗 ${v.nome || v.placa} (Dono: ${v.usuario || 'N/A'}) — ${v.velocidade || 0} km/h${textoBloq}`;
       marcadores[v.placa].bindTooltip(textoTooltip, {direction: 'top'});
     }
   });
@@ -978,31 +1023,36 @@ async function fazerLogin() {
   }
 }
 
+function mapearLinhaVeiculo(linha, idx) {
+  return {
+    tipo: linha[0],
+    usuario: String(linha[1] || '').trim(),
+    placa: String(linha[3] || '').trim(),
+    imei: String(linha[4] || '').trim(),
+    nome: String(linha[5] || linha[3] || '').trim(),
+    cor: String(linha[6] || '').trim(),
+    lat: linha[7] ? parseFloat(linha[7]) : null,
+    lon: linha[8] ? parseFloat(linha[8]) : null,
+    velocidade: linha[9] ? parseFloat(linha[9]) : 0,
+    kmHoje: linha[10] ? parseFloat(linha[10]) : 0,
+    km7dias: linha[11] ? parseFloat(linha[11]) : 0,
+    km30dias: linha[12] ? parseFloat(linha[12]) : 0,
+    horario: linha[13] || '--:--', 
+    cercaAtiva: linha[14] === true || linha[14] === 'true',
+    cercaLatLon: String(linha[15] || '').trim(),
+    cercaRaio: linha[16] ? parseFloat(linha[16]) : 100,
+    dataUltima: String(linha[17] || '').trim(),
+    statusBloqueio: normalizarStatusBloqueio(linha[18]),
+    corMarcador: CORES_PADRAO[idx % CORES_PADRAO.length]
+  };
+}
+
 async function carregarDadosUsuario(dados = null) {
   if (!dados) dados = await buscarDados();
   
   veiculosDoUsuario = (dados.dados || [])
     .filter(linha => linha && linha[0] === 'veiculo' && String(linha[1]).trim() === usuarioAtual)
-    .map((linha, idx) => ({
-      tipo: linha[0],
-      usuario: String(linha[1] || '').trim(),
-      placa: String(linha[3] || '').trim(),
-      imei: String(linha[4] || '').trim(),
-      nome: String(linha[5] || linha[3] || '').trim(),
-      cor: String(linha[6] || '').trim(),
-      lat: linha[7] ? parseFloat(linha[7]) : null,
-      lon: linha[8] ? parseFloat(linha[8]) : null,
-      velocidade: linha[9] ? parseFloat(linha[9]) : 0,
-      kmHoje: linha[10] ? parseFloat(linha[10]) : 0,
-      km7dias: linha[11] ? parseFloat(linha[11]) : 0,
-      km30dias: linha[12] ? parseFloat(linha[12]) : 0,
-      horario: linha[13] || '--:--', 
-      cercaAtiva: linha[14] === true || linha[14] === 'true',
-      cercaLatLon: String(linha[15] || '').trim(),
-      cercaRaio: linha[16] ? parseFloat(linha[16]) : 100,
-      dataUltima: String(linha[17] || '').trim(), 
-      corMarcador: CORES_PADRAO[idx % CORES_PADRAO.length]
-    }));
+    .map(mapearLinhaVeiculo);
 }
 
 async function carregarTodosDados() {
@@ -1010,26 +1060,7 @@ async function carregarTodosDados() {
   todosUsuarios = (dados.dados || []).filter(l => l && l[0] === 'conta');
   todosVeiculos = (dados.dados || [])
     .filter(linha => linha && linha[0] === 'veiculo')
-    .map((linha, idx) => ({
-      tipo: linha[0],
-      usuario: String(linha[1] || '').trim(),
-      placa: String(linha[3] || '').trim(),
-      imei: String(linha[4] || '').trim(),
-      nome: String(linha[5] || linha[3] || '').trim(),
-      cor: String(linha[6] || '').trim(),
-      lat: linha[7] ? parseFloat(linha[7]) : null,
-      lon: linha[8] ? parseFloat(linha[8]) : null,
-      velocidade: linha[9] ? parseFloat(linha[9]) : 0,
-      kmHoje: linha[10] ? parseFloat(linha[10]) : 0,
-      km7dias: linha[11] ? parseFloat(linha[11]) : 0,
-      km30dias: linha[12] ? parseFloat(linha[12]) : 0,
-      horario: linha[13] || '--:--', 
-      cercaAtiva: linha[14] === true || linha[14] === 'true',
-      cercaLatLon: String(linha[15] || '').trim(),
-      cercaRaio: linha[16] ? parseFloat(linha[16]) : 100,
-      dataUltima: String(linha[17] || '').trim(), 
-      corMarcador: CORES_PADRAO[idx % CORES_PADRAO.length]
-    }));
+    .map(mapearLinhaVeiculo);
   veiculosDoUsuario = todosVeiculos;
 }
 
@@ -1287,6 +1318,13 @@ function renderizarListaVeiculos() {
       classeStatus = 'status-vermelho';
     }
 
+    const infoBloq = obterStatusBloqueioEfetivo(v);
+    const badgeBloq = infoBloq?.estado === 'bloqueado'
+      ? '<span style="background:#dc3545;color:#fff;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:bold;margin-left:4px;">🔒 BLOQ</span>'
+      : (infoBloq?.estado === 'desbloqueado'
+        ? '<span style="background:#28a745;color:#fff;padding:1px 5px;border-radius:4px;font-size:10px;font-weight:bold;margin-left:4px;">🔓 LIB</span>'
+        : '');
+
     const div = document.createElement('div');
     div.className = `veiculo ${semSinal?'veiculo-sem-sinal':''} ${ehSelecionado?'selecionado':''}`;
     div.style.borderLeft = `4px solid ${v.corMarcador || '#007bff'}`;
@@ -1298,7 +1336,7 @@ function renderizarListaVeiculos() {
       <div style="display: flex; justify-content: space-between; align-items: center;">
         <div>
           <span style="font-size: 16px; margin-right: 6px;">${iconeVeiculo}</span>
-          <strong>${v.nome || v.placa}</strong>
+          <strong>${v.nome || v.placa}</strong>${badgeBloq}
         </div>
         <small class="badge-status ${classeStatus}">${statusTexto}</small>
       </div>
@@ -1930,7 +1968,6 @@ function analisarEmarcarParadas(pontosRota) {
     }
   }
 
-  // Verifica parada até o último ponto da rota
   const pInicioUlt = pontosRota[inicioIdx];
   const pFimUlt = pontosRota[pontosRota.length - 1];
   const tsInicioUlt = converterPontoParaTimestampMs(pInicioUlt);
