@@ -1,12 +1,16 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 74.3 ✅
+// SISTEMA RASTREAMENTO — Versão: 74.4 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.3";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.4";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "123456";
 const CORES_PADRAO = ['#28a745', '#007bff', '#fd7e14', '#9c27b0', '#e91e63', '#00bcd4'];
+
+// Parâmetros de detecção de paradas na rota
+const RAIO_PARADA_METROS = 30;
+const TEMPO_MIN_PARADA_MS = 120 * 1000; // 1 minuto mínimo
 
 console.log(VERSAO_SISTEMA);
 
@@ -1675,7 +1679,39 @@ function limparFiltroHorasHistorico() {
   if (elFim) elFim.value = '';
 }
 
-// 🔍 BUSCAR E DESENHAR HISTÓRICO COM MARCADORES A, B E PARADAS
+function converterPontoParaTimestampMs(ponto) {
+  const dataStr = String(ponto?.data || '').trim();
+  const horaStr = normalizarHoraParaComparacao(ponto?.horario || '00:00:00', false);
+  if (!dataStr) return 0;
+
+  let dataIso = dataStr;
+  if (dataStr.indexOf('/') !== -1) {
+    const p = dataStr.split('/');
+    if (p.length === 3) {
+      dataIso = `${p[2]}-${p[1].padStart(2, '0')}-${p[0].padStart(2, '0')}`;
+    }
+  }
+
+  const dt = new Date(`${dataIso}T${horaStr}-03:00`);
+  return isNaN(dt.getTime()) ? 0 : dt.getTime();
+}
+
+function formatarDuracaoParada(duracaoMs) {
+  const totalSeg = Math.max(0, Math.floor(duracaoMs / 1000));
+  const horas = Math.floor(totalSeg / 3600);
+  const minutos = Math.floor((totalSeg % 3600) / 60);
+  const segundos = totalSeg % 60;
+
+  if (horas > 0) {
+    return `${horas}h ${String(minutos).padStart(2, '0')}min`;
+  }
+  if (minutos > 0) {
+    return `${minutos}min ${String(segundos).padStart(2, '0')}s`;
+  }
+  return `${segundos}s`;
+}
+
+// 🔍 BUSCAR E DESENHAR HISTÓRICO COM MARCADORES A, B E PARADAS PERMANENTES
 async function buscarEdesenharHistorico() {
   if (!veiculoDetalheAberto) {
     alert("Selecione um veículo primeiro!");
@@ -1727,17 +1763,7 @@ async function buscarEdesenharHistorico() {
     }
 
     dadosHistoricoCarregados = pontosFiltrados;
-    const coordenadas = [];
-    let pontosParada = [];
-
-    for (let i = 0; i < pontosFiltrados.length; i++) {
-      const p = pontosFiltrados[i];
-      coordenadas.push([p.lat, p.lon]);
-
-      if (p.velocidade <= 1) {
-        pontosParada.push(p);
-      }
-    }
+    const coordenadas = pontosFiltrados.map(p => [parseFloat(p.lat), parseFloat(p.lon)]);
 
     camadaRotaHistorico = L.polyline(coordenadas, {
       color: '#007bff',
@@ -1769,7 +1795,7 @@ async function buscarEdesenharHistorico() {
     markerB.bindPopup(`<b>🏁 Ponto B (Final)</b><br>Horário: ${pontoFinal.horario}`);
     marcadoresExtremos.push(markerB);
 
-    analisarEmarcarParadas(pontosParada);
+    analisarEmarcarParadas(pontosFiltrados);
 
     const btnPlay = document.getElementById('btn-play-simulacao');
     if (btnPlay) btnPlay.style.display = 'inline-block';
@@ -1867,45 +1893,102 @@ function pausarSimulacao() {
   reproduzindoRota = false;
 }
 
-function analisarEmarcarParadas(pontosParada) {
-  if (pontosParada.length === 0) return;
+// 🅿️ DETECTA PARADAS NA ROTA E FIXA RÓTULO PERMANENTE DE HORÁRIO E TEMPO PARADO
+function analisarEmarcarParadas(pontosRota) {
+  if (!mapa || !Array.isArray(pontosRota) || pontosRota.length === 0) return;
 
-  const iconeParada = L.divIcon({
-    className: 'marcador-parada',
-    html: '<div style="background: #ffc107; color: #000; border: 2px solid #333; border-radius: 50%; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; box-shadow: 0 2px 5px rgba(0,0,0,0.3);">🅿️</div>',
-    iconSize: [26, 26],
-    iconAnchor: [13, 13]
-  });
+  const paradasDetectadas = [];
+  let inicioIdx = 0;
 
-  let gruposParadas = [];
-  let atualGrupo = [pontosParada[0]];
+  for (let i = 1; i < pontosRota.length; i++) {
+    const pInicio = pontosRota[inicioIdx];
+    const pAtual = pontosRota[i];
+    const distDesdeInicio = calcularDistanciaMetros(
+      parseFloat(pInicio.lat),
+      parseFloat(pInicio.lon),
+      parseFloat(pAtual.lat),
+      parseFloat(pAtual.lon)
+    );
 
-  for (let i = 1; i < pontosParada.length; i++) {
-    const pAnt = pontosParada[i - 1];
-    const pAtual = pontosParada[i];
-    const distancia = calcularDistanciaMetros(pAnt.lat, pAnt.lon, pAtual.lat, pAtual.lon);
+    if (distDesdeInicio > RAIO_PARADA_METROS) {
+      const pFim = pontosRota[i - 1];
+      const tsInicio = converterPontoParaTimestampMs(pInicio);
+      const tsFim = converterPontoParaTimestampMs(pFim);
+      const duracaoMs = Math.max(0, tsFim - tsInicio);
 
-    if (distancia < 15) {
-      atualGrupo.push(pAtual);
-    } else {
-      if (atualGrupo.length >= 3) {
-        gruposParadas.push(atualGrupo);
+      if (duracaoMs >= TEMPO_MIN_PARADA_MS) {
+        paradasDetectadas.push({
+          lat: parseFloat(pInicio.lat),
+          lon: parseFloat(pInicio.lon),
+          inicio: pInicio.horario || '--:--:--',
+          fim: pFim.horario || '--:--:--',
+          duracaoMs: duracaoMs
+        });
       }
-      atualGrupo = [pAtual];
+
+      inicioIdx = i;
     }
   }
-  if (atualGrupo.length >= 3) {
-    gruposParadas.push(atualGrupo);
+
+  // Verifica parada até o último ponto da rota
+  const pInicioUlt = pontosRota[inicioIdx];
+  const pFimUlt = pontosRota[pontosRota.length - 1];
+  const tsInicioUlt = converterPontoParaTimestampMs(pInicioUlt);
+  const tsFimUlt = converterPontoParaTimestampMs(pFimUlt);
+  const duracaoUltMs = Math.max(0, tsFimUlt - tsInicioUlt);
+
+  if (duracaoUltMs >= TEMPO_MIN_PARADA_MS) {
+    paradasDetectadas.push({
+      lat: parseFloat(pInicioUlt.lat),
+      lon: parseFloat(pInicioUlt.lon),
+      inicio: pInicioUlt.horario || '--:--:--',
+      fim: pFimUlt.horario || '--:--:--',
+      duracaoMs: duracaoUltMs
+    });
   }
 
-  gruposParadas.forEach(grupo => {
-    const inicio = grupo[0].horario;
-    const fim = grupo[grupo.length - 1].horario;
-    const lat = grupo[0].lat;
-    const lon = grupo[0].lon;
+  paradasDetectadas.forEach((parada, idx) => {
+    const duracaoFormatada = formatarDuracaoParada(parada.duracaoMs);
+    const faixaHora = `${parada.inicio} – ${parada.fim}`;
 
-    const marcadorP = L.marker([lat, lon], { icon: iconeParada }).addTo(mapa);
-    marcadorP.bindPopup(`<b>🅿️ Veículo Estacionado</b><br>Início: ${inicio}<br>Fim: ${fim}`);
+    const iconeParadaFixo = L.divIcon({
+      className: 'marcador-parada-permanente',
+      html: `
+        <div style="
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          background: rgba(255, 193, 7, 0.96);
+          color: #111;
+          border: 2px solid #222;
+          border-radius: 14px;
+          padding: 3px 8px;
+          font-size: 11px;
+          font-weight: bold;
+          white-space: nowrap;
+          box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+          transform: translate(-50%, -100%);
+        ">
+          <span>🅿️</span>
+          <span>${duracaoFormatada}</span>
+          <span style="font-weight: 600; color: #333;">(${faixaHora})</span>
+        </div>
+      `,
+      iconSize: [0, 0],
+      iconAnchor: [0, -6]
+    });
+
+    const marcadorP = L.marker([parada.lat, parada.lon], {
+      icon: iconeParadaFixo,
+      interactive: true
+    }).addTo(mapa);
+
+    marcadorP.bindPopup(
+      `<b>🅿️ Parada #${idx + 1}</b><br>` +
+      `<b>Tempo parado:</b> ${duracaoFormatada}<br>` +
+      `<b>Horário:</b> ${parada.inicio} até ${parada.fim}`
+    );
+
     marcadoresParadasHistorico.push(marcadorP);
   });
 }
