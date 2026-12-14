@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 74.6 ✅
+// SISTEMA RASTREAMENTO — Versão: 74.7 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data | S=status_bloqueio
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.6";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.7";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "hrum0212";
@@ -104,21 +104,30 @@ function obterStatusBloqueioEfetivo(veiculo) {
   const salvoLocal = lerEstadoBloqueioVeiculo(veiculo);
   const statusPlanilha = normalizarStatusBloqueio(veiculo.statusBloqueio);
 
+  if (statusPlanilha) {
+    const payloadPlanilha = statusPlanilha === 'bloqueado' ? 'RELAY,1#' : 'RELAY,0#';
+    const horaPlanilha = veiculo.horario || veiculo.dataUltima || 'Planilha';
+
+    if (!salvoLocal || salvoLocal.estado !== statusPlanilha) {
+      salvarEstadoBloqueioVeiculo(veiculo, statusPlanilha, payloadPlanilha, horaPlanilha);
+    }
+
+    return {
+      estado: statusPlanilha,
+      payload: payloadPlanilha,
+      horario: (salvoLocal && salvoLocal.estado === statusPlanilha && salvoLocal.horario)
+        ? salvoLocal.horario
+        : horaPlanilha,
+      origem: 'planilha'
+    };
+  }
+
   if (salvoLocal && salvoLocal.estado) {
     return {
       estado: salvoLocal.estado,
       payload: salvoLocal.payload || (salvoLocal.estado === 'bloqueado' ? 'RELAY,1#' : 'RELAY,0#'),
       horario: salvoLocal.horario || veiculo.horario || '--:--:--',
       origem: 'local'
-    };
-  }
-
-  if (statusPlanilha) {
-    return {
-      estado: statusPlanilha,
-      payload: statusPlanilha === 'bloqueado' ? 'RELAY,1#' : 'RELAY,0#',
-      horario: veiculo.horario || veiculo.dataUltima || 'Planilha',
-      origem: 'planilha'
     };
   }
 
