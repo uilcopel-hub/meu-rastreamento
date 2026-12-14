@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 74.1 ✅
+// SISTEMA RASTREAMENTO — Versão: 74.2 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.1";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.2";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "123456";
@@ -141,7 +141,6 @@ function sincronizarEstadoBloqueioNoCartao(veiculo) {
   const btnDesbloq = document.getElementById('btn-desbloquear-veiculo');
   if (!btnBloq || !btnDesbloq) return;
 
-  // Limpa destaques visuais para garantir isolamento ao trocar de veículo
   btnBloq.style.boxShadow = 'none';
   btnBloq.style.opacity = '1';
   btnDesbloq.style.boxShadow = 'none';
@@ -1659,6 +1658,23 @@ function limparAlertaCerca() {
   document.getElementById('aviso-cerca-container').style.display = 'none';
 }
 
+function normalizarHoraParaComparacao(horaStr, ehFim = false) {
+  const limpo = String(horaStr || '').trim();
+  if (!limpo) return ehFim ? '23:59:59' : '00:00:00';
+  const partes = limpo.split(':');
+  const hh = String(partes[0] || '00').padStart(2, '0');
+  const mm = String(partes[1] || '00').padStart(2, '0');
+  const ss = String(partes[2] || (ehFim ? '59' : '00')).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+function limparFiltroHorasHistorico() {
+  const elIni = document.getElementById('hora-inicio-historico');
+  const elFim = document.getElementById('hora-fim-historico');
+  if (elIni) elIni.value = '';
+  if (elFim) elFim.value = '';
+}
+
 // 🔍 BUSCAR E DESENHAR HISTÓRICO COM MARCADORES A, B E PARADAS
 async function buscarEdesenharHistorico() {
   if (!veiculoDetalheAberto) {
@@ -1671,26 +1687,51 @@ async function buscarEdesenharHistorico() {
     alert("Por favor, selecione uma data para consultar a rota!");
     return;
   }
+
+  const horaIniRaw = document.getElementById('hora-inicio-historico')?.value || '';
+  const horaFimRaw = document.getElementById('hora-fim-historico')?.value || '';
+  const horaIniNorm = normalizarHoraParaComparacao(horaIniRaw, false);
+  const horaFimNorm = normalizarHoraParaComparacao(horaFimRaw, true);
+
+  if (horaIniRaw && horaFimRaw && horaIniNorm > horaFimNorm) {
+    alert("⚠️ A hora de início não pode ser maior que a hora de fim.");
+    return;
+  }
   
   const placa = veiculoDetalheAberto;
   limparHistoricoMapa();
 
   try {
-    const urlBusca = `${URL_SCRIPT}?acao=buscarHistorico&placa=${encodeURIComponent(placa)}&data=${encodeURIComponent(dataInput)}`;
+    let urlBusca = `${URL_SCRIPT}?acao=buscarHistorico&placa=${encodeURIComponent(placa)}&data=${encodeURIComponent(dataInput)}`;
+    if (horaIniRaw) urlBusca += `&horaInicio=${encodeURIComponent(horaIniNorm)}`;
+    if (horaFimRaw) urlBusca += `&horaFim=${encodeURIComponent(horaFimNorm)}`;
+
     const resposta = await fetch(urlBusca);
     const res = await resposta.json();
 
-    if (!res.ok || !res.pontos || res.pontos.length === 0) {
+    if (!res.ok || !Array.isArray(res.pontos) || res.pontos.length === 0) {
       alert("⚠️ Nenhum registo de rota encontrado para esta data.");
       return;
     }
 
-    dadosHistoricoCarregados = res.pontos;
+    const pontosFiltrados = res.pontos.filter(p => {
+      const hPonto = normalizarHoraParaComparacao(p.horario, false);
+      if (horaIniRaw && hPonto < horaIniNorm) return false;
+      if (horaFimRaw && hPonto > horaFimNorm) return false;
+      return true;
+    });
+
+    if (pontosFiltrados.length === 0) {
+      alert("⚠️ Nenhum ponto encontrado dentro do intervalo de horário informado.");
+      return;
+    }
+
+    dadosHistoricoCarregados = pontosFiltrados;
     const coordenadas = [];
     let pontosParada = [];
 
-    for (let i = 0; i < res.pontos.length; i++) {
-      const p = res.pontos[i];
+    for (let i = 0; i < pontosFiltrados.length; i++) {
+      const p = pontosFiltrados[i];
       coordenadas.push([p.lat, p.lon]);
 
       if (p.velocidade <= 1) {
@@ -1706,7 +1747,7 @@ async function buscarEdesenharHistorico() {
 
     mapa.fitBounds(camadaRotaHistorico.getBounds(), { padding: [50, 50] });
 
-    const pontoInicial = res.pontos[0];
+    const pontoInicial = pontosFiltrados[0];
     const iconePontoA = L.divIcon({
       className: 'marcador-ponto-a',
       html: '<div style="background: #28a745; color: #fff; border: 2px solid white; border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; box-shadow: 0 2px 5px rgba(0,0,0,0.4);">A</div>',
@@ -1717,7 +1758,7 @@ async function buscarEdesenharHistorico() {
     markerA.bindPopup(`<b>🏁 Ponto A (Início)</b><br>Horário: ${pontoInicial.horario}`);
     marcadoresExtremos.push(markerA);
 
-    const pontoFinal = res.pontos[res.pontos.length - 1];
+    const pontoFinal = pontosFiltrados[pontosFiltrados.length - 1];
     const iconePontoB = L.divIcon({
       className: 'marcador-ponto-b',
       html: '<div style="background: #dc3545; color: #fff; border: 2px solid white; border-radius: 50%; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px; box-shadow: 0 2px 5px rgba(0,0,0,0.4);">B</div>',
@@ -1733,7 +1774,10 @@ async function buscarEdesenharHistorico() {
     const btnPlay = document.getElementById('btn-play-simulacao');
     if (btnPlay) btnPlay.style.display = 'inline-block';
 
-    alert(`✅ Rota carregada com sucesso! (${res.pontos.length} pontos encontrados).`);
+    const faixaTexto = (horaIniRaw || horaFimRaw)
+      ? ` (${horaIniNorm} até ${horaFimNorm})`
+      : '';
+    alert(`✅ Rota carregada com sucesso${faixaTexto}! (${pontosFiltrados.length} pontos encontrados).`);
 
   } catch (erro) {
     console.error(erro);
@@ -1931,3 +1975,4 @@ function abrirFecharManual() {
 window.onload = function() {
   mostrarVersaoLogin();
 };
+```[cite: 3]
