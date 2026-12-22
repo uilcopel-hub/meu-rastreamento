@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 74.7 ✅
+// SISTEMA RASTREAMENTO — Versão: 74.8 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data | S=status_bloqueio
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.7";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.8";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "hrum0212";
@@ -1670,6 +1670,55 @@ function calcularDistanciaMetros(lat1, lon1, lat2, lon2) {
   return R * c;
 }
 
+function calcularDistanciaTotalRotaKm(pontos) {
+  if (!Array.isArray(pontos) || pontos.length < 2) return 0;
+
+  let totalMetros = 0;
+  for (let i = 1; i < pontos.length; i++) {
+    const pAnt = pontos[i - 1];
+    const pAtu = pontos[i];
+    const lat1 = parseFloat(pAnt.lat);
+    const lon1 = parseFloat(pAnt.lon);
+    const lat2 = parseFloat(pAtu.lat);
+    const lon2 = parseFloat(pAtu.lon);
+
+    if ([lat1, lon1, lat2, lon2].some(isNaN)) continue;
+
+    const trecho = calcularDistanciaMetros(lat1, lon1, lat2, lon2);
+    if (trecho >= 2) {
+      totalMetros += trecho;
+    }
+  }
+
+  return totalMetros / 1000;
+}
+
+function formatarDataBR(dataIso) {
+  if (!dataIso) return '--';
+  const partes = String(dataIso).split('-');
+  if (partes.length === 3) return `${partes[2]}/${partes[1]}/${partes[0]}`;
+  return dataIso;
+}
+
+function atualizarResumoRotaHistorico(pontos, dataInput, horaIniRaw, horaFimRaw, horaIniNorm, horaFimNorm) {
+  const box = document.getElementById('resumo-rota-historico');
+  const kmEl = document.getElementById('rota-km-total');
+  const faixaEl = document.getElementById('rota-faixa-info');
+  if (!box || !kmEl || !faixaEl) return;
+
+  const kmTotal = calcularDistanciaTotalRotaKm(pontos);
+  kmEl.textContent = `${kmTotal.toFixed(2)} km`;
+
+  const primeiroHora = pontos[0]?.horario || '--:--:--';
+  const ultimoHora = pontos[pontos.length - 1]?.horario || '--:--:--';
+  const filtroTexto = (horaIniRaw || horaFimRaw)
+    ? `Filtro: ${horaIniNorm} – ${horaFimNorm}`
+    : `Período: ${primeiroHora} – ${ultimoHora}`;
+
+  faixaEl.textContent = `📅 ${formatarDataBR(dataInput)} • ${filtroTexto} • ${pontos.length} pts`;
+  box.classList.remove('escondida');
+}
+
 function verificarCercaVirtual(v) {
   const placa = v.placa;
   if (!cercasVirtuais[placa] || !cercasVirtuais[placa].ativo) return;
@@ -1810,6 +1859,15 @@ async function buscarEdesenharHistorico() {
     }
 
     dadosHistoricoCarregados = pontosFiltrados;
+    atualizarResumoRotaHistorico(
+      pontosFiltrados,
+      dataInput,
+      horaIniRaw,
+      horaFimRaw,
+      horaIniNorm,
+      horaFimNorm
+    );
+
     const coordenadas = pontosFiltrados.map(p => [parseFloat(p.lat), parseFloat(p.lon)]);
 
     camadaRotaHistorico = L.polyline(coordenadas, {
@@ -1839,7 +1897,8 @@ async function buscarEdesenharHistorico() {
       iconAnchor: [14, 14]
     });
     const markerB = L.marker([pontoFinal.lat, pontoFinal.lon], { icon: iconePontoB }).addTo(mapa);
-    markerB.bindPopup(`<b>🏁 Ponto B (Final)</b><br>Horário: ${pontoFinal.horario}`);
+    const kmRota = calcularDistanciaTotalRotaKm(pontosFiltrados).toFixed(2);
+    markerB.bindPopup(`<b>🏁 Ponto B (Final)</b><br>Horário: ${pontoFinal.horario}<br><b>Distância do trecho:</b> ${kmRota} km`);
     marcadoresExtremos.push(markerB);
 
     analisarEmarcarParadas(pontosFiltrados);
@@ -2064,6 +2123,13 @@ function limparHistoricoMapa() {
   marcadoresExtremos = [];
 
   dadosHistoricoCarregados = [];
+
+  const resumoBox = document.getElementById('resumo-rota-historico');
+  const kmEl = document.getElementById('rota-km-total');
+  const faixaEl = document.getElementById('rota-faixa-info');
+  if (resumoBox) resumoBox.classList.add('escondida');
+  if (kmEl) kmEl.textContent = '0.0 km';
+  if (faixaEl) faixaEl.textContent = '';
 
   const btnPlay = document.getElementById('btn-play-simulacao');
   if (btnPlay) {
