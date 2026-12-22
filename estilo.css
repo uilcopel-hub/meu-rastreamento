@@ -672,23 +672,24 @@ body {
    ============================================== */
 @media (max-width: 768px) {
   .faixa-topo {
-    height: auto;
-    padding: 6px 10px;
-    flex-wrap: wrap;
-    gap: 5px;
-  }
-
-  .faixa-topo h1 {
-    font-size: 14px;
-  }
-
-  .faixa-botoes {
-    flex-wrap: wrap;
+    height: 48px;
+    padding: 0 8px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
     gap: 4px;
   }
 
+  .faixa-topo h1 {
+    font-size: 13px;
+    margin-right: 4px;
+  }
+
+  #nome-usuario-logado {
+    display: none;
+  }
+
   .btn-mapa, .btn-secundario, .btn-sair {
-    padding: 4px 7px;
+    padding: 4px 6px;
     font-size: 11px;
   }
 
@@ -698,26 +699,33 @@ body {
   }
 
   #mapa {
-    height: calc(100vh - 82px);
-    top: 82px !important;
+    height: calc(100dvh - 48px);
+    top: 48px !important;
   }
 
   .barra-direita {
     width: auto;
-    left: 10px;
-    right: 10px;
+    left: 8px;
+    right: 8px;
     top: auto;
-    bottom: 10px;
-    max-height: 150px;
+    bottom: 8px;
+    max-height: 28dvh;
+    padding: 10px;
+    z-index: 1200;
   }
 
   .cartao-detalhes {
-    left: 10px;
-    right: 10px;
+    left: 8px;
+    right: 8px;
     width: auto;
-    bottom: 10px;
+    bottom: 8px;
     padding: 10px 12px;
-    max-height: 62vh;
+    max-height: 56dvh;
+    z-index: 1600;
+  }
+
+  .cartao-km {
+    flex-wrap: wrap;
   }
 
   .painel-central {
