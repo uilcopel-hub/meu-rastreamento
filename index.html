@@ -154,6 +154,11 @@
               <button type="button" onclick="limparHistoricoMapa()" style="flex: 1; background: #6c757d; color: #fff; border: none; padding: 5px; border-radius: 4px; cursor: pointer; font-size: 11px;">❌ Limpar Rota</button>
               <button type="button" onclick="exportarRelatorioCSV()" style="flex: 1; background: #28a745; color: #fff; border: none; padding: 5px; border-radius: 4px; cursor: pointer; font-size: 11px;">📥 Exportar CSV</button>
             </div>
+
+            <div id="resumo-rota-historico" class="escondida" style="margin-top: 6px; padding: 6px 8px; background: #eef6ff; border: 1px solid #b8daff; border-radius: 5px; font-size: 11px; color: #1e3c72; line-height: 1.4;">
+              <div><strong>📏 Distância da rota:</strong> <span id="rota-km-total">0.0 km</span></div>
+              <div id="rota-faixa-info" style="color: #495057;"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -285,10 +290,7 @@
             <h3>🚘 Todos os Veículos</h3>
             <div id="lista-todos-veiculos"></div>
           </div>
-<div id="resumo-rota-historico" class="escondida" style="margin-top: 6px; padding: 6px 8px; background: #eef6ff; border: 1px solid #b8daff; border-radius: 5px; font-size: 11px; color: #1e3c72; line-height: 1.4;">
-  <div><strong>📏 Distância da rota:</strong> <span id="rota-km-total">0.0 km</span></div>
-  <div id="rota-faixa-info" style="color: #495057;"></div>
-</div>
+
           <div class="secao-adm">
             <h3>🔗 Links Compartilhados (ADM)</h3>
             <div id="lista-links-adm"></div>
