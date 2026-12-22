@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 74.8 ✅
+// SISTEMA RASTREAMENTO — Versão: 74.9 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data | S=status_bloqueio
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.8";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 74.9";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "hrum0212";
@@ -10,7 +10,7 @@ const CORES_PADRAO = ['#28a745', '#007bff', '#fd7e14', '#9c27b0', '#e91e63', '#0
 
 // Parâmetros de detecção de paradas na rota
 const RAIO_PARADA_METROS = 30;
-const TEMPO_MIN_PARADA_MS = 120 * 1000; // 1 minuto mínimo
+const TEMPO_MIN_PARADA_MS = 120 * 1000; // 2 minutos mínimo
 
 console.log(VERSAO_SISTEMA);
 
@@ -164,7 +164,7 @@ function salvarEstadoBloqueioVeiculo(veiculo, estado, payload, horario) {
   if (!chave) return;
   try {
     localStorage.setItem(chave, JSON.stringify({
-      estado: estado, // 'bloqueado' | 'desbloqueado'
+      estado: estado,
       payload: payload,
       horario: horario || new Date().toLocaleTimeString('pt-BR')
     }));
@@ -1223,6 +1223,9 @@ function focarNoVeiculo(placa) {
   if (veiculoDetalheAberto === placa && !cartaoMinimizado) { fecharCartao(); return; }
   veiculoDetalheAberto = placa;
   cartaoMinimizado = false;
+  if (window.innerWidth <= 768) {
+    listaRecolhida = true;
+  }
 
   const listaDados = ehAdm ? todosVeiculos : veiculosDoUsuario;
   const v = listaDados.find(x => x.placa === placa);
@@ -1278,6 +1281,9 @@ function focarNoVeiculo(placa) {
 function fecharCartao() {
   veiculoDetalheAberto = null;
   cartaoMinimizado = false;
+  if (window.innerWidth <= 768) {
+    listaRecolhida = false;
+  }
   sincronizarEstadoBloqueioNoCartao(null);
   resetarPosicaoManual(document.getElementById('cartao-detalhes'));
   atualizarDockMinimizados();
@@ -1700,13 +1706,15 @@ function formatarDataBR(dataIso) {
   return dataIso;
 }
 
-function atualizarResumoRotaHistorico(pontos, dataInput, horaIniRaw, horaFimRaw, horaIniNorm, horaFimNorm) {
+function atualizarResumoRotaHistorico(pontos, dataInput, horaIniRaw, horaFimRaw, horaIniNorm, horaFimNorm, kmServidor = null) {
   const box = document.getElementById('resumo-rota-historico');
   const kmEl = document.getElementById('rota-km-total');
   const faixaEl = document.getElementById('rota-faixa-info');
   if (!box || !kmEl || !faixaEl) return;
 
-  const kmTotal = calcularDistanciaTotalRotaKm(pontos);
+  const kmTotal = (typeof kmServidor === 'number' && !isNaN(kmServidor))
+    ? kmServidor
+    : calcularDistanciaTotalRotaKm(pontos);
   kmEl.textContent = `${kmTotal.toFixed(2)} km`;
 
   const primeiroHora = pontos[0]?.horario || '--:--:--';
@@ -1865,7 +1873,8 @@ async function buscarEdesenharHistorico() {
       horaIniRaw,
       horaFimRaw,
       horaIniNorm,
-      horaFimNorm
+      horaFimNorm,
+      res.kmRota
     );
 
     const coordenadas = pontosFiltrados.map(p => [parseFloat(p.lat), parseFloat(p.lon)]);
@@ -1897,7 +1906,10 @@ async function buscarEdesenharHistorico() {
       iconAnchor: [14, 14]
     });
     const markerB = L.marker([pontoFinal.lat, pontoFinal.lon], { icon: iconePontoB }).addTo(mapa);
-    const kmRota = calcularDistanciaTotalRotaKm(pontosFiltrados).toFixed(2);
+    const kmRota = (typeof res.kmRota === 'number' && !isNaN(res.kmRota)
+      ? res.kmRota
+      : calcularDistanciaTotalRotaKm(pontosFiltrados)
+    ).toFixed(2);
     markerB.bindPopup(`<b>🏁 Ponto B (Final)</b><br>Horário: ${pontoFinal.horario}<br><b>Distância do trecho:</b> ${kmRota} km`);
     marcadoresExtremos.push(markerB);
 
