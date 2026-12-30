@@ -1,8 +1,8 @@
 // ==============================================
-// SISTEMA RASTREAMENTO — Versão: 75.0 ✅
+// SISTEMA RASTREAMENTO — Versão: 75.1 ✅
 // COLUNAS: A=tipo | B=usuario | C=senha | D=placa | E=imei | F=nome | G=cor | H=lat | I=lon | J=velocidade | K=kmHoje | L=km7dias | M=km30dias | N=horario | O=cerca_ativa | P=cerca_lat_lon | Q=cerca_raio | R=data | S=status_bloqueio
 // ==============================================
-const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 75.0";
+const VERSAO_SISTEMA = "✅ SISTEMA RASTREAMENTO — UIL TELLES: 75.1";
 const URL_SCRIPT = "https://script.google.com/macros/s/AKfycbzyQyLHIISlIbnH2T_Gdq6s2hYLU9rSifp8DEU2pwUhvORyBN50wrDL6QPUbFTw9Y0M/exec";
 const USUARIO_ADM = "adm";
 const SENHA_ADM = "hrum0212";
@@ -1169,7 +1169,7 @@ async function atualizarPosicoesEmTempoReal() {
         (v.velocidade > 0 ? '✅ Em movimento' : '⏹ Parado');
       
       document.getElementById('cartao-velocidade').textContent = semSinal ? '--' : (v.velocidade || 0) + ' km/h';
-      document.getElementById('cartao-horario').textContent = v.horario || '--:--';
+      document.getElementById('cartao-horario').textContent = formatarDataHoraAtualizacao(v);
       sincronizarEstadoBloqueioNoCartao(v);
     }
   }
@@ -1256,7 +1256,7 @@ function focarNoVeiculo(placa) {
     (v.velocidade > 0 ? '✅ Em movimento' : '⏹ Parado');
   
   document.getElementById('cartao-velocidade').textContent = semSinal ? '--' : (v.velocidade || 0) + ' km/h';
-  document.getElementById('cartao-horario').textContent = v.horario || '--:--';
+  document.getElementById('cartao-horario').textContent = formatarDataHoraAtualizacao(v);
   
   atualizarEstadoBotaoCerca(placa);
   atualizarEstadoBotaoSeguir(placa);
@@ -1704,6 +1704,28 @@ function formatarDataBR(dataIso) {
   const partes = String(dataIso).split('-');
   if (partes.length === 3) return `${partes[2]}/${partes[1]}/${partes[0]}`;
   return dataIso;
+}
+
+function formatarDataHoraAtualizacao(v) {
+  const hora = String(v?.horario || '--:--').trim();
+  const rawData = v?.dataUltima;
+
+  if (!rawData) return hora;
+
+  let dataFormatada = '';
+  if (rawData instanceof Date && !isNaN(rawData.getTime())) {
+    dataFormatada = rawData.toLocaleDateString('pt-BR');
+  } else {
+    const s = String(rawData).trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      const [ano, mes, dia] = s.slice(0, 10).split('-');
+      dataFormatada = `${dia}/${mes}/${ano}`;
+    } else {
+      dataFormatada = s;
+    }
+  }
+
+  return dataFormatada ? `${dataFormatada} ${hora}` : hora;
 }
 
 function atualizarResumoRotaHistorico(pontos, dataInput, horaIniRaw, horaFimRaw, horaIniNorm, horaFimNorm, kmServidor = null) {
